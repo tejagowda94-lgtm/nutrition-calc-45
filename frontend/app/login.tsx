@@ -78,36 +78,11 @@ export default function LoginScreen() {
   };
 
   const loginWithGoogle = async () => {
-    // For demo purposes, we'll simulate Google login
-    // In production, use expo-auth-session or similar
     Alert.alert(
       'Google Login',
       'Google OAuth integration will be set up in production. For now, use phone login.',
       [{ text: 'OK' }]
     );
-    
-    // Demo: Auto-login with Google (remove in production)
-    // Uncomment below to test Google login flow
-    /*
-    try {
-      const response = await axios.post(`${BACKEND_URL}/api/auth/google`, {
-        google_token: 'demo-token',
-        email: 'demo@example.com',
-        name: 'Demo User',
-      });
-
-      await AsyncStorage.setItem('userId', response.data.user_id);
-      await AsyncStorage.setItem('authToken', response.data.token);
-
-      if (response.data.is_new_user) {
-        router.replace('/onboarding');
-      } else {
-        router.replace('/(tabs)');
-      }
-    } catch (error) {
-      console.error('Error with Google login:', error);
-    }
-    */
   };
 
   return (
@@ -119,10 +94,9 @@ export default function LoginScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
         <View style={styles.header}>
           <View style={styles.iconContainer}>
-            <Ionicons name=\"fitness\" size={64} color=\"#4CAF50\" />
+            <Ionicons name="fitness" size={64} color="#4CAF50" />
           </View>
           <Text style={styles.title}>Welcome Back!</Text>
           <Text style={styles.subtitle}>
@@ -130,17 +104,16 @@ export default function LoginScreen() {
           </Text>
         </View>
 
-        {/* Phone Login Section */}
         <View style={styles.loginSection}>
           <Text style={styles.sectionTitle}>Login with Phone Number</Text>
 
           <View style={styles.inputContainer}>
-            <Ionicons name=\"call\" size={20} color=\"#4CAF50\" />
+            <Ionicons name="call" size={20} color="#4CAF50" />
             <TextInput
               style={styles.input}
-              placeholder=\"Enter phone number\"
-              placeholderTextColor=\"#666\"
-              keyboardType=\"phone-pad\"
+              placeholder="Enter phone number"
+              placeholderTextColor="#666"
+              keyboardType="phone-pad"
               value={phoneNumber}
               onChangeText={setPhoneNumber}
               editable={!otpSent}
@@ -149,12 +122,12 @@ export default function LoginScreen() {
 
           {otpSent && (
             <View style={styles.inputContainer}>
-              <Ionicons name=\"lock-closed\" size={20} color=\"#4CAF50\" />
+              <Ionicons name="lock-closed" size={20} color="#4CAF50" />
               <TextInput
                 style={styles.input}
-                placeholder=\"Enter 6-digit OTP\"
-                placeholderTextColor=\"#666\"
-                keyboardType=\"numeric\"
+                placeholder="Enter 6-digit OTP"
+                placeholderTextColor="#666"
+                keyboardType="numeric"
                 maxLength={6}
                 value={otp}
                 onChangeText={setOtp}
@@ -197,22 +170,19 @@ export default function LoginScreen() {
           )}
         </View>
 
-        {/* Divider */}
         <View style={styles.divider}>
           <View style={styles.dividerLine} />
           <Text style={styles.dividerText}>OR</Text>
           <View style={styles.dividerLine} />
         </View>
 
-        {/* Google Login */}
         <TouchableOpacity style={styles.googleButton} onPress={loginWithGoogle}>
-          <Ionicons name=\"logo-google\" size={24} color=\"#fff\" />
+          <Ionicons name="logo-google" size={24} color="#fff" />
           <Text style={styles.googleButtonText}>Continue with Google</Text>
         </TouchableOpacity>
 
-        {/* Info */}
         <View style={styles.infoCard}>
-          <Ionicons name=\"information-circle\" size={20} color=\"#2196F3\" />
+          <Ionicons name="information-circle" size={20} color="#2196F3" />
           <Text style={styles.infoText}>
             New here? No worries! Just enter your phone number and we'll create an
             account for you.
