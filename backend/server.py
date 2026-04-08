@@ -10,6 +10,12 @@ from typing import List, Optional, Dict, Any
 from datetime import datetime, date
 from bson import ObjectId
 
+import random
+import string
+from datetime import timedelta
+import jwt
+
+
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -44,6 +50,54 @@ class PyObjectId(ObjectId):
 
 
 # User Profile Models
+
+
+# JWT Secret Key (in production, use environment variable)
+JWT_SECRET = os.environ.get("JWT_SECRET", "your-secret-key-change-in-production")
+JWT_ALGORITHM = "HS256"
+
+# Authentication Models
+class PhoneLogin(BaseModel):
+    phone_number: str
+
+class OTPVerify(BaseModel):
+    phone_number: str
+    otp: str
+
+class GoogleLogin(BaseModel):
+    google_token: str
+    email: str
+    name: str
+
+class AuthResponse(BaseModel):
+    success: bool
+    user_id: Optional[str] = None
+    token: Optional[str] = None
+    is_new_user: bool = False
+    message: str
+
+# OTP Storage (in production, use Redis or similar)
+otp_storage = {}  # {phone_number: {otp: string, expires: datetime}}
+
+def generate_otp() -> str:
+    """Generate a 6-digit OTP"""
+    return ''.join(random.choices(string.digits, k=6))
+
+def create_access_token(user_id: str) -> str:
+    """Create JWT token"""
+    expire = datetime.utcnow() + timedelta(days=30)
+    to_encode = {"user_id": user_id, "exp": expire}
+    encoded_jwt = jwt.encode(to_encode, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    return encoded_jwt
+
+def verify_token(token: str) -> Optional[str]:
+    """Verify JWT token and return user_id"""
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        return payload.get("user_id")
+    except:
+        return None
+
 class UserProfile(BaseModel):
     user_id: str
     name: str
@@ -248,6 +302,133 @@ def calculate_bmi(weight: float, height: float) -> float:
 
 
 # API Routes
+
+
+# Authentication Routes
+@api_router.post("/auth/send-otp", response_model=AuthResponse)
+async def send_otp(login: PhoneLogin):
+    """Send OTP to phone number"""
+    phone_number = login.phone_number
+    
+    # Generate OTP
+    otp = generate_otp()
+    
+    # Store OTP with expiration (10 minutes)
+    otp_storage[phone_number] = {
+        "otp": otp,
+        "expires": datetime.utcnow() + timedelta(minutes=10)
+    }
+    
+    # In production, send OTP via SMS service (Twilio, etc.)
+    # For development, we'll just log it
+    print(f"OTP for {phone_number}: {otp}")
+    
+    return AuthResponse(
+        success=True,
+        message=f"OTP sent to {phone_number}. For demo: {otp}",
+        is_new_user=False
+    )
+
+
+@api_router.post("/auth/verify-otp", response_model=AuthResponse)
+async def verify_otp(verify: OTPVerify):
+    """Verify OTP and login/register user"""
+    phone_number = verify.phone_number
+    otp = verify.otp
+    
+    # Check if OTP exists
+    if phone_number not in otp_storage:
+        raise HTTPException(status_code=400, detail="OTP not found. Please request a new one.")
+    
+    stored_data = otp_storage[phone_number]
+    
+    # Check if OTP is expired
+    if datetime.utcnow() > stored_data["expires"]:
+        del otp_storage[phone_number]
+        raise HTTPException(status_code=400, detail="OTP expired. Please request a new one.")
+    
+    # Verify OTP
+    if stored_data["otp"] != otp:
+        raise HTTPException(status_code=400, detail="Invalid OTP")
+    
+    # OTP verified, remove from storage
+    del otp_storage[phone_number]
+    
+    # Check if user exists
+    user = await db.users.find_one({"phone_number": phone_number})
+    
+    if user:
+        # Existing user
+        token = create_access_token(user["user_id"])
+        return AuthResponse(
+            success=True,
+            user_id=user["user_id"],
+            token=token,
+            is_new_user=False,
+            message="Login successful"
+        )
+    else:
+        # New user - create basic account
+        user_id = str(ObjectId())
+        user_data = {
+            "user_id": user_id,
+            "phone_number": phone_number,
+            "created_at": datetime.utcnow()
+        }
+        await db.users.insert_one(user_data)
+        
+        token = create_access_token(user_id)
+        return AuthResponse(
+            success=True,
+            user_id=user_id,
+            token=token,
+            is_new_user=True,
+            message="Account created successfully"
+        )
+
+
+@api_router.post("/auth/google", response_model=AuthResponse)
+async def google_login(google_auth: GoogleLogin):
+    """Login with Google"""
+    # In production, verify google_token with Google API
+    # For now, we'll trust the email and name from frontend
+    
+    email = google_auth.email
+    name = google_auth.name
+    
+    # Check if user exists
+    user = await db.users.find_one({"email": email})
+    
+    if user:
+        # Existing user
+        token = create_access_token(user["user_id"])
+        return AuthResponse(
+            success=True,
+            user_id=user["user_id"],
+            token=token,
+            is_new_user=False,
+            message="Login successful"
+        )
+    else:
+        # New user - create account
+        user_id = str(ObjectId())
+        user_data = {
+            "user_id": user_id,
+            "email": email,
+            "name": name,
+            "created_at": datetime.utcnow()
+        }
+        await db.users.insert_one(user_data)
+        
+        token = create_access_token(user_id)
+        return AuthResponse(
+            success=True,
+            user_id=user_id,
+            token=token,
+            is_new_user=True,
+            message="Account created successfully"
+        )
+
 
 # User Profile Routes
 @api_router.post("/users", response_model=Dict[str, Any])

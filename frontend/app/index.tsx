@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -9,76 +9,80 @@ export default function Index() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    checkOnboarding();
+    checkAuth();
   }, []);
 
-  const checkOnboarding = async () => {
+  const checkAuth = async () => {
     try {
+      const authToken = await AsyncStorage.getItem('authToken');
       const userId = await AsyncStorage.getItem('userId');
-      if (userId) {
-        router.replace('/(tabs)');
+      
+      if (authToken && userId) {
+        // User is logged in, check if profile is complete
+        const userName = await AsyncStorage.getItem('userName');
+        if (userName) {
+          // Profile complete, go to main app
+          router.replace('/(tabs)');
+        } else {
+          // Need to complete onboarding
+          router.replace('/onboarding');
+        }
       } else {
+        // Not logged in, show welcome screen briefly then go to login
+        setTimeout(() => {
+          router.replace('/login');
+        }, 2000);
         setLoading(false);
       }
     } catch (error) {
-      console.error('Error checking onboarding:', error);
-      setLoading(false);
+      console.error('Error checking auth:', error);
+      router.replace('/login');
     }
   };
 
   if (loading) {
     return (
       <View style={styles.container}>
-        <Text style={styles.loadingText}>Loading...</Text>
+        <View style={styles.content}>
+          <View style={styles.iconContainer}>
+            <Ionicons name="fitness" size={80} color="#4CAF50" />
+          </View>
+          
+          <Text style={styles.title}>Health Tracker</Text>
+          <Text style={styles.subtitle}>Your Personal Wellness Companion</Text>
+          
+          <View style={styles.featuresContainer}>
+            <View style={styles.feature}>
+              <Ionicons name="nutrition" size={32} color="#4CAF50" />
+              <Text style={styles.featureText}>Track Calories</Text>
+            </View>
+            <View style={styles.feature}>
+              <Ionicons name="water" size={32} color="#2196F3" />
+              <Text style={styles.featureText}>Water Reminders</Text>
+            </View>
+            <View style={styles.feature}>
+              <Ionicons name="medical" size={32} color="#F44336" />
+              <Text style={styles.featureText}>Medicine Alerts</Text>
+            </View>
+            <View style={styles.feature}>
+              <Ionicons name="people" size={32} color="#FF9800" />
+              <Text style={styles.featureText}>Family Tracking</Text>
+            </View>
+          </View>
+        </View>
       </View>
     );
   }
 
-  return (
-    <View style={styles.container}>
-      <View style={styles.content}>
-        <View style={styles.iconContainer}>
-          <Ionicons name="fitness" size={80} color="#4CAF50" />
-        </View>
-        
-        <Text style={styles.title}>Health Tracker</Text>
-        <Text style={styles.subtitle}>Your Personal Wellness Companion</Text>
-        
-        <View style={styles.featuresContainer}>
-          <View style={styles.feature}>
-            <Ionicons name="nutrition" size={32} color="#4CAF50" />
-            <Text style={styles.featureText}>Track Calories</Text>
-          </View>
-          <View style={styles.feature}>
-            <Ionicons name="water" size={32} color="#2196F3" />
-            <Text style={styles.featureText}>Water Reminders</Text>
-          </View>
-          <View style={styles.feature}>
-            <Ionicons name="medical" size={32} color="#F44336" />
-            <Text style={styles.featureText}>Medicine Alerts</Text>
-          </View>
-          <View style={styles.feature}>
-            <Ionicons name="walk" size={32} color="#FF9800" />
-            <Text style={styles.featureText}>Activity Tracking</Text>
-          </View>
-        </View>
-
-        <TouchableOpacity
-          style={styles.button}
-          onPress={() => router.push('/onboarding')}
-        >
-          <Text style={styles.buttonText}>Get Started</Text>
-          <Ionicons name="arrow-forward" size={20} color="#fff" />
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
+  return null;
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#0A1628',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   content: {
     flex: 1,
@@ -118,23 +122,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 8,
     textAlign: 'center',
-  },
-  button: {
-    backgroundColor: '#4CAF50',
-    paddingVertical: 16,
-    paddingHorizontal: 48,
-    borderRadius: 30,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  loadingText: {
-    color: '#fff',
-    fontSize: 18,
   },
 });
