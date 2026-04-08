@@ -55,6 +55,7 @@ class UserProfile(BaseModel):
     goal: str  # lose_weight, maintain, gain_weight
     daily_calorie_goal: Optional[float] = None
     daily_water_goal: Optional[int] = 8  # glasses
+    family_id: Optional[str] = None  # Link to family
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -66,6 +67,53 @@ class UserProfileCreate(BaseModel):
     height: float
     activity_level: str
     goal: str
+
+
+# Family Models
+class Family(BaseModel):
+    family_id: str
+    family_name: str
+    admin_id: str  # User who created the family
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class FamilyCreate(BaseModel):
+    family_name: str
+    admin_id: str
+
+
+class FamilyMember(BaseModel):
+    family_id: str
+    user_id: str
+    relation: str  # mother, father, son, daughter, etc.
+    role: str = "member"  # admin or member
+    joined_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class FamilyMemberAdd(BaseModel):
+    user_id: str
+    relation: str
+
+
+# Notification Models
+class Notification(BaseModel):
+    family_id: str
+    user_id: str  # Person who missed meal/medicine
+    type: str  # missed_meal, missed_medicine
+    message: str
+    meal_type: Optional[str] = None
+    medicine_name: Optional[str] = None
+    read: bool = False
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class NotificationCreate(BaseModel):
+    family_id: str
+    user_id: str
+    type: str
+    message: str
+    meal_type: Optional[str] = None
+    medicine_name: Optional[str] = None
 
 
 # Nutrition Models
@@ -442,6 +490,224 @@ async def get_weight_logs(user_id: str, limit: int = 30):
     for weight in weights:
         weight["_id"] = str(weight["_id"])
     return weights
+
+
+
+# Family Management Routes
+@api_router.post("/families")
+async def create_family(family: FamilyCreate):
+    family_id = str(ObjectId())
+    
+    family_data = {
+        "family_id": family_id,
+        **family.dict(),
+        "created_at": datetime.utcnow()
+    }
+    
+    await db.families.insert_one(family_data)
+    
+    # Add admin as first family member
+    member_data = {
+        "family_id": family_id,
+        "user_id": family.admin_id,
+        "relation": "admin",
+        "role": "admin",
+        "joined_at": datetime.utcnow()
+    }
+    await db.family_members.insert_one(member_data)
+    
+    # Update user's family_id
+    await db.users.update_one(
+        {"user_id": family.admin_id},
+        {"$set": {"family_id": family_id}}
+    )
+    
+    return {"success": True, "family_id": family_id}
+
+
+@api_router.get("/families/{family_id}")
+async def get_family(family_id: str):
+    family = await db.families.find_one({"family_id": family_id})
+    if not family:
+        raise HTTPException(status_code=404, detail="Family not found")
+    family["_id"] = str(family["_id"])
+    return family
+
+
+@api_router.post("/families/{family_id}/members")
+async def add_family_member(family_id: str, member: FamilyMemberAdd):
+    # Check if family exists
+    family = await db.families.find_one({"family_id": family_id})
+    if not family:
+        raise HTTPException(status_code=404, detail="Family not found")
+    
+    # Add member
+    member_data = {
+        "family_id": family_id,
+        **member.dict(),
+        "role": "member",
+        "joined_at": datetime.utcnow()
+    }
+    await db.family_members.insert_one(member_data)
+    
+    # Update user's family_id
+    await db.users.update_one(
+        {"user_id": member.user_id},
+        {"$set": {"family_id": family_id}}
+    )
+    
+    return {"success": True}
+
+
+@api_router.get("/families/{family_id}/members")
+async def get_family_members(family_id: str):
+    members = await db.family_members.find({"family_id": family_id}).to_list(100)
+    
+    # Get user details for each member
+    member_details = []
+    for member in members:
+        user = await db.users.find_one({"user_id": member["user_id"]})
+        if user:
+            member_details.append({
+                "user_id": member["user_id"],
+                "name": user.get("name", "Unknown"),
+                "relation": member["relation"],
+                "role": member["role"],
+                "age": user.get("age"),
+                "gender": user.get("gender"),
+                "joined_at": member["joined_at"]
+            })
+    
+    return member_details
+
+
+@api_router.get("/families/{family_id}/status")
+async def get_family_status(family_id: str):
+    """Get health status of all family members"""
+    from datetime import datetime, timedelta
+    
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    now = datetime.utcnow()
+    
+    members = await db.family_members.find({"family_id": family_id}).to_list(100)
+    
+    status_list = []
+    for member in members:
+        user_id = member["user_id"]
+        user = await db.users.find_one({"user_id": user_id})
+        
+        if not user:
+            continue
+        
+        # Check meals for today
+        meals_today = await db.meals.find({
+            "user_id": user_id,
+            "date": today
+        }).to_list(100)
+        
+        meal_types_logged = [meal["meal_type"] for meal in meals_today]
+        
+        # Expected meal types
+        expected_meals = ["breakfast", "lunch", "dinner"]
+        missed_meals = [m for m in expected_meals if m not in meal_types_logged]
+        
+        # Check medicines
+        medicines = await db.medicine.find({
+            "user_id": user_id,
+            "active": True
+        }).to_list(100)
+        
+        # Simple check: if they have medicines, assume they should take them
+        medicine_count = len(medicines)
+        
+        # Check water intake
+        water_log = await db.water.find_one({
+            "user_id": user_id,
+            "date": today
+        })
+        water_glasses = water_log["glasses"] if water_log else 0
+        water_goal = user.get("daily_water_goal", 8)
+        
+        status_list.append({
+            "user_id": user_id,
+            "name": user.get("name", "Unknown"),
+            "relation": member["relation"],
+            "meals_logged": len(meals_today),
+            "meals_expected": 3,
+            "missed_meals": missed_meals,
+            "medicine_count": medicine_count,
+            "water_intake": water_glasses,
+            "water_goal": water_goal,
+            "needs_attention": len(missed_meals) > 0
+        })
+    
+    return status_list
+
+
+# Notification Routes
+@api_router.post("/notifications")
+async def create_notification(notification: NotificationCreate):
+    notification_data = {
+        **notification.dict(),
+        "read": False,
+        "created_at": datetime.utcnow()
+    }
+    result = await db.notifications.insert_one(notification_data)
+    return {"success": True, "notification_id": str(result.inserted_id)}
+
+
+@api_router.get("/notifications/{user_id}")
+async def get_notifications(user_id: str, unread_only: bool = False):
+    # Get user's family_id
+    user = await db.users.find_one({"user_id": user_id})
+    if not user or not user.get("family_id"):
+        return []
+    
+    family_id = user["family_id"]
+    
+    query = {"family_id": family_id}
+    if unread_only:
+        query["read"] = False
+    
+    notifications = await db.notifications.find(query).sort("created_at", -1).limit(50).to_list(50)
+    
+    # Get names for users mentioned in notifications
+    for notif in notifications:
+        notif["_id"] = str(notif["_id"])
+        notified_user = await db.users.find_one({"user_id": notif["user_id"]})
+        if notified_user:
+            notif["user_name"] = notified_user.get("name", "Family member")
+    
+    return notifications
+
+
+@api_router.put("/notifications/{notification_id}/read")
+async def mark_notification_read(notification_id: str):
+    result = await db.notifications.update_one(
+        {"_id": ObjectId(notification_id)},
+        {"$set": {"read": True}}
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    return {"success": True}
+
+
+@api_router.get("/families/{family_id}/alerts")
+async def get_family_alerts(family_id: str):
+    """Get recent alerts for missed meals/medicines"""
+    # Get unread notifications for this family
+    notifications = await db.notifications.find({
+        "family_id": family_id,
+        "read": False
+    }).sort("created_at", -1).limit(20).to_list(20)
+    
+    for notif in notifications:
+        notif["_id"] = str(notif["_id"])
+        user = await db.users.find_one({"user_id": notif["user_id"]})
+        if user:
+            notif["user_name"] = user.get("name", "Family member")
+    
+    return notifications
 
 
 # Food Database Routes (Basic food items)

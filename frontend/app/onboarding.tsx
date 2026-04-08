@@ -57,7 +57,7 @@ export default function Onboarding() {
       await AsyncStorage.setItem('userId', response.data.user_id);
       await AsyncStorage.setItem('userName', formData.name);
 
-      router.replace('/(tabs)');
+      router.replace('/family-setup');
     } catch (error) {
       console.error('Error creating profile:', error);
       Alert.alert('Error', 'Failed to create profile. Please try again.');
